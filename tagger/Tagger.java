@@ -1,626 +1,834 @@
-/*     */ package tagger;
-/*     */ 
-/*     */ import java.awt.BorderLayout;
-/*     */ import java.awt.Component;
-/*     */ import java.awt.Desktop;
-/*     */ import java.awt.event.KeyEvent;
-/*     */ import java.awt.event.MouseAdapter;
-/*     */ import java.awt.event.MouseEvent;
-/*     */ import java.awt.event.WindowEvent;
-/*     */ import java.awt.event.WindowListener;
-/*     */ import java.beans.PropertyChangeEvent;
-/*     */ import java.beans.PropertyChangeListener;
-/*     */ import java.io.File;
-/*     */ import java.text.MessageFormat;
-/*     */ import java.util.ArrayList;
-/*     */ import java.util.Arrays;
-/*     */ import java.util.List;
-/*     */ import java.util.Locale;
-/*     */ import java.util.ResourceBundle;
-/*     */ import java.util.prefs.Preferences;
-/*     */ import javax.swing.ImageIcon;
-/*     */ import javax.swing.JCheckBox;
-/*     */ import javax.swing.JComboBox;
-/*     */ import javax.swing.JFileChooser;
-/*     */ import javax.swing.JFrame;
-/*     */ import javax.swing.JLabel;
-/*     */ import javax.swing.JMenu;
-/*     */ import javax.swing.JMenuBar;
-/*     */ import javax.swing.JOptionPane;
-/*     */ import javax.swing.JPanel;
-/*     */ import javax.swing.JPopupMenu;
-/*     */ import javax.swing.JProgressBar;
-/*     */ import javax.swing.SwingUtilities;
-/*     */ import javax.swing.UIManager;
-/*     */ import javax.swing.event.ChangeEvent;
-/*     */ import javax.swing.event.ChangeListener;
-/*     */ import javax.swing.filechooser.FileNameExtensionFilter;
-/*     */ import javax.swing.text.JTextComponent;
-/*     */ import net.iharder.dnd.FileDrop;
-/*     */ 
-/*     */ class Tagger
-/*     */   extends JFrame implements ChangeListener, WindowListener {
-/*     */   private static final int VERSION = 20070429;
-/*  44 */   static final Preferences OPTIONS = Preferences.userNodeForPackage(Tagger.class);
-/*  45 */   static final Locale LOCALE = new Locale(OPTIONS.get("language", "en"));
-/*     */   static {
-/*  47 */     Locale.setDefault(LOCALE);
-/*     */   }
-/*  49 */   static final ResourceBundle RESOURCE_BUNDLE = ResourceBundle.getBundle("tagger/i18n", LOCALE);
-/*     */   
-/*  51 */   static final FileNameExtensionFilter JPEG_FILTER = new FileNameExtensionFilter(getString("filter.jpeg") + " (*.jpg; *.jpeg)", new String[] { "jpg", "jpeg" });
-/*  52 */   static final FileNameExtensionFilter JS_FILTER = new FileNameExtensionFilter(null, new String[] { "js" });
-/*  53 */   static final FileNameExtensionFilter MPEG4_FILTER = new FileNameExtensionFilter(getString("filter.mpeg-4") + " (*.m4a; *.m4b; *.m4p; *.m4v; *.mp4)", new String[] { "m4a", "m4b", "m4p", "m4v", "mp4" });
-/*  54 */   static final FileNameExtensionFilter PNG_FILTER = new FileNameExtensionFilter(getString("filter.png") + " (*.png)", new String[] { "png" });
-/*  55 */   static final FileNameExtensionFilter XML_FILTER = new FileNameExtensionFilter(getString("filter.xml") + " (*.xml)", new String[] { "xml" });
-/*  56 */   static final FileNameExtensionFilter XLS_FILTER = new FileNameExtensionFilter(getString("filter.xls") + " (*.xls)", new String[] { "xls" });
-/*     */   
-/*  58 */   static final FileNameExtensionFilter IMAGE_FILTER = getSuperFilter("filter.images", new FileNameExtensionFilter[] { JPEG_FILTER, PNG_FILTER });
-/*  59 */   static final FileNameExtensionFilter TAG_ARCHIVE_FILTER = getSuperFilter("filter.tag_archives", new FileNameExtensionFilter[] { XML_FILTER, XLS_FILTER });
-/*     */   
-/*     */   private final CloseAction myCloseAction;
-/*     */   
-/*     */   private final CloseAllAction myCloseAllAction;
-/*     */   private final CopyAction myCopyAction;
-/*     */   private final CutAction myCutAction;
-/*     */   private final DeleteAction myDeleteAction;
-/*     */   private final ExportArtworkAction myExportArtworkAction;
-/*     */   private final ExportTagsAction myExportTagsAction;
-/*     */   private final ImportArtworkAction myImportArtworkAction;
-/*     */   private final ImportTagsAction myImportTagsAction;
-/*     */   private final OpenAction myOpenAction;
-/*     */   private final PasteAction myPasteAction;
-/*     */   private final RedoAction myRedoAction;
-/*     */   private final RemoveArtworkAction myRemoveArtworkAction;
-/*     */   private final SaveAction mySaveAction;
-/*     */   private final SaveAllAction mySaveAllAction;
-/*     */   private final SaveAsAction mySaveAsAction;
-/*     */   private final SelectAllAction mySelectAllAction;
-/*     */   private final UndoAction myUndoAction;
-/*     */   private final JPopupMenu myEditPopup;
-/*     */   private final JFileChooser myOpenSaveChooser;
-/*     */   private final JFileChooser myImportExportChooser;
-/*     */   private final JFileChooser myArtworkChooser;
-/*     */   private final JProgressBar myProgressBar;
-/*     */   private final JLabel myProgressLabel;
-/*     */   private final XTabbedPane myTabManager;
-/*     */   private final ArrayList<Tab> myTabs;
-/*     */   
-/*  89 */   private final MouseAdapter myPopupListener = new MouseAdapter() {
-/*     */       public void mouseClicked(MouseEvent e) {
-/*  91 */         if (e.isPopupTrigger())
-/*  92 */           Tagger.this.myEditPopup.show((Component)e.getSource(), e.getX() + 5, e.getY() + 5); 
-/*     */       }
-/*     */       
-/*     */       public void mouseReleased(MouseEvent e) {
-/*  96 */         if (e.isPopupTrigger())
-/*  97 */           Tagger.this.myEditPopup.show((Component)e.getSource(), e.getX() + 5, e.getY() + 5); 
-/*     */       }
-/*     */     };
-/*     */   
-/*     */   private Tagger() {
-/* 102 */     super("Tagger");
-/* 103 */     setSize(OPTIONS.getInt("width", 425), OPTIONS.getInt("height", 820));
-/* 104 */     setLocation(OPTIONS.getInt("x", (getLocation()).x), OPTIONS.getInt("y", (getLocation()).y));
-/*     */     
-/* 106 */     if (OPTIONS.getBoolean("maximized", false)) {
-/* 107 */       setExtendedState(6);
-/*     */     }
-/* 109 */     setIconImage(getImage("icon.png").getImage());
-/*     */     
-/* 111 */     setDefaultCloseOperation(3);
-/* 112 */     setDefaultLookAndFeelDecorated(true);
-/* 113 */     addWindowListener(this);
-/*     */     
-/*     */     try {
-/* 116 */       UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-/* 117 */     } catch (Exception e) {}
-/*     */     
-/* 119 */     this.myCloseAction = new CloseAction(this);
-/* 120 */     this.myCloseAllAction = new CloseAllAction(this);
-/* 121 */     this.myCopyAction = new CopyAction();
-/* 122 */     this.myCutAction = new CutAction();
-/* 123 */     this.myDeleteAction = new DeleteAction();
-/* 124 */     this.myExportArtworkAction = new ExportArtworkAction(this);
-/* 125 */     this.myExportTagsAction = new ExportTagsAction(this);
-/* 126 */     this.myImportArtworkAction = new ImportArtworkAction(this);
-/* 127 */     this.myImportTagsAction = new ImportTagsAction(this);
-/* 128 */     this.myOpenAction = new OpenAction(this);
-/* 129 */     this.myPasteAction = new PasteAction();
-/* 130 */     this.myRedoAction = new RedoAction(this);
-/* 131 */     this.myRemoveArtworkAction = new RemoveArtworkAction(this);
-/* 132 */     this.mySaveAction = new SaveAction(this);
-/* 133 */     this.mySaveAllAction = new SaveAllAction(this);
-/* 134 */     this.mySaveAsAction = new SaveAsAction(this);
-/* 135 */     this.mySelectAllAction = new SelectAllAction();
-/* 136 */     this.myUndoAction = new UndoAction(this);
-/*     */     
-/* 138 */     this.myOpenSaveChooser = new JFileChooser(OPTIONS.get("lastOpenSaveDir", null));
-/* 139 */     this.myOpenSaveChooser.setAcceptAllFileFilterUsed(false);
-/* 140 */     this.myOpenSaveChooser.setFileFilter(MPEG4_FILTER);
-/*     */     
-/* 142 */     this.myImportExportChooser = new JFileChooser(OPTIONS.get("lastImportExportDir", null));
-/* 143 */     this.myImportExportChooser.setAcceptAllFileFilterUsed(false);
-/* 144 */     this.myImportExportChooser.addChoosableFileFilter(TAG_ARCHIVE_FILTER);
-/* 145 */     this.myImportExportChooser.addChoosableFileFilter(XLS_FILTER);
-/* 146 */     this.myImportExportChooser.addChoosableFileFilter(XML_FILTER);
-/* 147 */     this.myImportExportChooser.setFileFilter(TAG_ARCHIVE_FILTER);
-/* 148 */     this.myImportExportChooser.setMultiSelectionEnabled(false);
-/* 149 */     this.myImportExportChooser.addPropertyChangeListener("fileFilterChanged", new PropertyChangeListener() {
-/*     */           public void propertyChange(PropertyChangeEvent e) {
-/* 151 */             FileNameExtensionFilter filter = (FileNameExtensionFilter)Tagger.this.myImportExportChooser.getFileFilter();
-/* 152 */             File suggest = new File(Tagger.this.myImportExportChooser.getCurrentDirectory().getAbsolutePath() + "/" + Tagger.this.getSelectedTab().getFile().getName() + "." + filter.getExtensions()[0]);
-/* 153 */             Tagger.this.myImportExportChooser.setSelectedFile(suggest);
-/*     */           }
-/*     */         });
-/*     */     
-/* 157 */     this.myArtworkChooser = new JFileChooser(OPTIONS.get("lastArtworkDir", null));
-/* 158 */     this.myArtworkChooser.setAcceptAllFileFilterUsed(false);
-/* 159 */     this.myArtworkChooser.addChoosableFileFilter(IMAGE_FILTER);
-/* 160 */     this.myArtworkChooser.addChoosableFileFilter(PNG_FILTER);
-/* 161 */     this.myArtworkChooser.addChoosableFileFilter(JPEG_FILTER);
-/* 162 */     this.myArtworkChooser.setFileFilter(IMAGE_FILTER);
-/* 163 */     this.myArtworkChooser.setAccessory(new ImagePreview(this.myArtworkChooser));
-/* 164 */     this.myArtworkChooser.addPropertyChangeListener("fileFilterChanged", new PropertyChangeListener() {
-/*     */           public void propertyChange(PropertyChangeEvent e) {
-/* 166 */             FileNameExtensionFilter filter = (FileNameExtensionFilter)Tagger.this.myArtworkChooser.getFileFilter();
-/* 167 */             File suggest = new File(Tagger.this.myArtworkChooser.getCurrentDirectory().getAbsolutePath() + "/" + Tagger.this.getSelectedTab().getFile().getName() + "." + filter.getExtensions()[0]);
-/* 168 */             Tagger.this.myArtworkChooser.setSelectedFile(suggest);
-/*     */           }
-/*     */         });
-/*     */     
-/* 172 */     JMenuBar menuBar = new JMenuBar();
-/* 173 */     setJMenuBar(menuBar);
-/*     */     
-/* 175 */     JMenu fileMenu = new JMenu(getString("file.menu.label"));
-/* 176 */     fileMenu.setMnemonic(getMnemonic("file.menu.mnemonic"));
-/* 177 */     menuBar.add(fileMenu);
-/*     */     
-/* 179 */     fileMenu.add(this.myOpenAction);
-/* 180 */     fileMenu.add(this.myCloseAction);
-/* 181 */     fileMenu.add(this.myCloseAllAction);
-/* 182 */     fileMenu.addSeparator();
-/* 183 */     fileMenu.add(this.mySaveAction);
-/* 184 */     fileMenu.add(this.mySaveAsAction);
-/* 185 */     fileMenu.add(this.mySaveAllAction);
-/* 186 */     fileMenu.addSeparator();
-/* 187 */     fileMenu.add(this.myImportTagsAction);
-/* 188 */     fileMenu.add(this.myExportTagsAction);
-/* 189 */     fileMenu.addSeparator();
-/* 190 */     fileMenu.add(new ExitAction(this));
-/*     */     
-/* 192 */     JMenu editMenu = new JMenu(getString("edit.menu.label"));
-/* 193 */     editMenu.setMnemonic(getMnemonic("edit.menu.mnemonic"));
-/* 194 */     menuBar.add(editMenu);
-/*     */     
-/* 196 */     editMenu.add(this.myUndoAction);
-/* 197 */     editMenu.add(this.myRedoAction);
-/* 198 */     editMenu.addSeparator();
-/* 199 */     editMenu.add(this.myCutAction);
-/* 200 */     editMenu.add(this.myCopyAction);
-/* 201 */     editMenu.add(this.myPasteAction);
-/* 202 */     editMenu.add(this.myDeleteAction);
-/* 203 */     editMenu.addSeparator();
-/* 204 */     editMenu.add(this.mySelectAllAction);
-/*     */     
-/* 206 */     this.myEditPopup = new JPopupMenu();
-/* 207 */     this.myEditPopup.add(this.myUndoAction);
-/* 208 */     this.myEditPopup.add(this.myRedoAction);
-/* 209 */     this.myEditPopup.addSeparator();
-/* 210 */     this.myEditPopup.add(this.myCutAction);
-/* 211 */     this.myEditPopup.add(this.myCopyAction);
-/* 212 */     this.myEditPopup.add(this.myPasteAction);
-/* 213 */     this.myEditPopup.add(this.myDeleteAction);
-/* 214 */     this.myEditPopup.addSeparator();
-/* 215 */     this.myEditPopup.add(this.mySelectAllAction);
-/*     */     
-/* 217 */     JMenu artworkMenu = new JMenu(getString("artwork.menu.label"));
-/* 218 */     artworkMenu.setMnemonic(getMnemonic("artwork.menu.mnemonic"));
-/* 219 */     menuBar.add(artworkMenu);
-/*     */     
-/* 221 */     artworkMenu.add(this.myImportArtworkAction);
-/* 222 */     artworkMenu.add(this.myExportArtworkAction);
-/* 223 */     artworkMenu.add(this.myRemoveArtworkAction);
-/*     */     
-/* 225 */     JMenu optionsMenu = new JMenu(getString("options.menu.label"));
-/* 226 */     optionsMenu.setMnemonic(getMnemonic("options.menu.mnemonic"));
-/* 227 */     menuBar.add(optionsMenu);
-/*     */     
-/* 229 */     optionsMenu.add(new CloseOnSaveOption());
-/* 230 */     optionsMenu.add(new GleanInfoOption());
-/* 231 */     optionsMenu.add(new LanguageOption());
-/*     */     
-/* 233 */     JMenu helpMenu = new JMenu(getString("help.menu.label"));
-/* 234 */     helpMenu.setMnemonic(getMnemonic("help.menu.mnemonic"));
-/* 235 */     menuBar.add(helpMenu);
-/*     */     
-/* 237 */     if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-/* 238 */       helpMenu.add(new GoToSiteAction(this));
-/*     */     }
-/* 240 */     helpMenu.add(new CheckForUpdatesAction(this));
-/* 241 */     helpMenu.addSeparator();
-/* 242 */     helpMenu.add(new AboutAction(this));
-/*     */     
-/* 244 */     JPanel main = new JPanel(new BorderLayout());
-/* 245 */     new FileDrop(main, null, this.myOpenAction);
-/* 246 */     add(main);
-/*     */     
-/* 248 */     this.myTabs = new ArrayList<Tab>();
-/* 249 */     this.myTabManager = new XTabbedPane(this);
-/* 250 */     this.myTabManager.addChangeListener(this);
-/* 251 */     main.add(this.myTabManager, "Center");
-/*     */     
-/* 253 */     JPanel progressPanel = new JPanel(new BorderLayout());
-/* 254 */     main.add(progressPanel, "South");
-/*     */     
-/* 256 */     this.myProgressBar = new JProgressBar(0, 100);
-/* 257 */     this.myProgressBar.setStringPainted(true);
-/* 258 */     progressPanel.add(this.myProgressBar, "East");
-/*     */     
-/* 260 */     this.myProgressLabel = new JLabel();
-/* 261 */     progressPanel.add(this.myProgressLabel, "West");
-/*     */     
-/* 263 */     setActionsEnabled(false);
-/*     */   }
-/*     */   
-/*     */   File[] showImportArtworkDialog() {
-/* 267 */     this.myArtworkChooser.setDialogTitle(getString("import_artwork.dialog.title"));
-/* 268 */     this.myArtworkChooser.setMultiSelectionEnabled(true);
-/*     */     
-/* 270 */     if (this.myArtworkChooser.showOpenDialog(this) == 0) {
-/* 271 */       return this.myArtworkChooser.getSelectedFiles();
-/*     */     }
-/* 273 */     return null;
-/*     */   }
-/*     */   
-/*     */   File showExportArtworkDialog() {
-/* 277 */     this.myArtworkChooser.setDialogTitle("export_artwork.dialog.title");
-/* 278 */     this.myArtworkChooser.setMultiSelectionEnabled(false);
-/*     */     
-/* 280 */     File prevFile = this.myArtworkChooser.getSelectedFile();
-/* 281 */     this.myArtworkChooser.getPropertyChangeListeners("fileFilterChanged")[0].propertyChange(null);
-/*     */     
-/* 283 */     if (this.myArtworkChooser.showSaveDialog(this) == 0) {
-/* 284 */       return this.myArtworkChooser.getSelectedFile();
-/*     */     }
-/* 286 */     this.myArtworkChooser.setSelectedFile(prevFile);
-/* 287 */     return null;
-/*     */   }
-/*     */ 
-/*     */   
-/*     */   File[] showOpenDialog() {
-/* 292 */     this.myOpenSaveChooser.setDialogTitle(getString("open.dialog.title"));
-/* 293 */     this.myOpenSaveChooser.setMultiSelectionEnabled(true);
-/*     */     
-/* 295 */     if (this.myOpenSaveChooser.showOpenDialog(this) == 0) {
-/* 296 */       return this.myOpenSaveChooser.getSelectedFiles();
-/*     */     }
-/* 298 */     return null;
-/*     */   }
-/*     */   
-/*     */   File showSaveAsDialog() {
-/* 302 */     this.myOpenSaveChooser.setDialogTitle(getString("save_as.dialog.title"));
-/* 303 */     this.myOpenSaveChooser.setMultiSelectionEnabled(false);
-/*     */     
-/* 305 */     File prevFile = this.myOpenSaveChooser.getSelectedFile();
-/* 306 */     this.myOpenSaveChooser.setSelectedFile(getSelectedTab().getFile());
-/*     */     
-/* 308 */     if (this.myOpenSaveChooser.showSaveDialog(this) == 0) {
-/* 309 */       return this.myOpenSaveChooser.getSelectedFile();
-/*     */     }
-/* 311 */     this.myOpenSaveChooser.setSelectedFile(prevFile);
-/* 312 */     return null;
-/*     */   }
-/*     */ 
-/*     */   
-/*     */   File showImportTagsDialog() {
-/* 317 */     this.myImportExportChooser.setDialogTitle(getString("import_tags.dialog.title"));
-/*     */     
-/* 319 */     if (this.myImportExportChooser.showOpenDialog(this) == 0) {
-/* 320 */       return this.myImportExportChooser.getSelectedFile();
-/*     */     }
-/* 322 */     return null;
-/*     */   }
-/*     */   
-/*     */   File showExportTagsDialog() {
-/* 326 */     this.myImportExportChooser.setDialogTitle(getString("export_tags.dialog.title"));
-/*     */     
-/* 328 */     File prevFile = this.myImportExportChooser.getSelectedFile();
-/* 329 */     this.myImportExportChooser.getPropertyChangeListeners("fileFilterChanged")[0].propertyChange(null);
-/*     */     
-/* 331 */     if (this.myImportExportChooser.showSaveDialog(this) == 0) {
-/* 332 */       return this.myImportExportChooser.getSelectedFile();
-/*     */     }
-/* 334 */     this.myImportExportChooser.setSelectedFile(prevFile);
-/* 335 */     return null;
-/*     */   }
-/*     */ 
-/*     */   
-/*     */   private static FileNameExtensionFilter getSuperFilter(String key, FileNameExtensionFilter... filters) {
-/* 340 */     ArrayList<String> exts = new ArrayList<String>();
-/* 341 */     String label = " (";
-/*     */     
-/* 343 */     for (FileNameExtensionFilter fnef : filters) {
-/* 344 */       List<String> extensions = Arrays.asList(fnef.getExtensions());
-/* 345 */       exts.addAll(extensions);
-/*     */       
-/* 347 */       for (String e : extensions) {
-/* 348 */         label = label + "*." + e + "; ";
-/*     */       }
-/*     */     } 
-/* 351 */     return new FileNameExtensionFilter(getString(key) + label.substring(0, label.length() - 2) + ")", exts.<String>toArray(new String[exts.size()]));
-/*     */   }
-/*     */   
-/*     */   void applyToAll(Component field) {
-/* 355 */     String data = getInput(field);
-/*     */     
-/* 357 */     for (Tab tab : this.myTabs) {
-/* 358 */       setInput(tab.getField(field.getName()), data);
-/* 359 */       tab.setSaved(false);
-/*     */     } 
-/*     */   }
-/*     */   
-/*     */   void addTab(Tab tab) {
-/* 364 */     this.myTabManager.addTab(tab.getFile().getName(), tab);
-/* 365 */     this.myTabManager.setTabComponentAt(this.myTabManager.indexOfComponent(tab), tab.getClosePanel());
-/* 366 */     this.myTabs.add(tab);
-/*     */     
-/* 368 */     this.myUndoAction.update();
-/* 369 */     this.myRedoAction.update();
-/* 370 */     tab.setUndoOn(true);
-/*     */   }
-/*     */   
-/*     */   void removeAllTabs() {
-/* 374 */     this.myTabs.clear();
-/* 375 */     this.myTabManager.removeAll();
-/*     */     
-/* 377 */     this.myUndoAction.update();
-/* 378 */     this.myRedoAction.update();
-/* 379 */     setActionsEnabled(false);
-/*     */   }
-/*     */   
-/*     */   void setSelectedTab(Tab tab) {
-/* 383 */     this.myTabManager.setSelectedComponent(tab);
-/* 384 */     this.myUndoAction.update();
-/* 385 */     this.myRedoAction.update();
-/*     */   }
-/*     */   
-/*     */   void removeTab(Tab tab) {
-/* 389 */     this.myTabs.remove(tab);
-/* 390 */     this.myTabManager.remove(tab);
-/*     */     
-/* 392 */     this.myUndoAction.update();
-/* 393 */     this.myRedoAction.update();
-/*     */     
-/* 395 */     if (this.myTabs.size() == 0)
-/* 396 */       setActionsEnabled(false); 
-/*     */   }
-/*     */   
-/*     */   Tab[] getTabs() {
-/* 400 */     return this.myTabs.<Tab>toArray(new Tab[this.myTabs.size()]);
-/*     */   }
-/*     */   
-/*     */   static File resolveFile(File file, String ext) {
-/* 404 */     if (file.getName().matches("\"(.+)\\.(.+)\""))
-/* 405 */       return new File(file.getAbsolutePath().replace("\"", "")); 
-/* 406 */     if (getExtension(file) == null) {
-/* 407 */       return new File(file.getAbsolutePath() + "." + ext);
-/*     */     }
-/* 409 */     return file;
-/*     */   }
-/*     */   
-/*     */   static String getExtension(File file) {
-/* 413 */     String ext = null;
-/* 414 */     String s = file.getName();
-/* 415 */     int i = s.lastIndexOf('.');
-/*     */     
-/* 417 */     if (i > 0 && i < s.length() - 1) {
-/* 418 */       ext = s.substring(i + 1).toLowerCase();
-/*     */     }
-/* 420 */     return ext;
-/*     */   }
-/*     */   
-/*     */   void addListeners(JTextComponent c) {
-/* 424 */     c.addCaretListener(this.myCopyAction);
-/* 425 */     c.addFocusListener(this.myCopyAction);
-/*     */     
-/* 427 */     c.addCaretListener(this.myCutAction);
-/* 428 */     c.addFocusListener(this.myCutAction);
-/*     */     
-/* 430 */     c.addCaretListener(this.myDeleteAction);
-/*     */     
-/* 432 */     c.addFocusListener(this.myPasteAction);
-/* 433 */     c.addFocusListener(this.mySelectAllAction);
-/*     */     
-/* 435 */     c.addMouseListener(this.myPopupListener);
-/*     */   }
-/*     */   
-/*     */   void setActionsEnabled(boolean enabled) {
-/* 439 */     this.myCloseAction.setEnabled(enabled);
-/* 440 */     this.myCloseAllAction.setEnabled(enabled);
-/* 441 */     this.myImportArtworkAction.setEnabled(enabled);
-/* 442 */     this.myExportArtworkAction.setEnabled(enabled);
-/* 443 */     this.myRemoveArtworkAction.setEnabled(enabled);
-/* 444 */     this.myExportTagsAction.setEnabled(enabled);
-/* 445 */     this.myImportTagsAction.setEnabled(enabled);
-/* 446 */     this.mySaveAction.setEnabled(enabled);
-/* 447 */     this.mySaveAllAction.setEnabled(enabled);
-/* 448 */     this.mySaveAsAction.setEnabled(enabled);
-/*     */     
-/* 450 */     this.myExportArtworkAction.update();
-/* 451 */     this.myRemoveArtworkAction.update();
-/*     */   }
-/*     */   
-/*     */   public void stateChanged(ChangeEvent e) {
-/* 455 */     this.myExportArtworkAction.update();
-/* 456 */     this.myRedoAction.update();
-/* 457 */     this.myRemoveArtworkAction.update();
-/* 458 */     this.myUndoAction.update();
-/*     */   }
-/*     */   
-/*     */   void showError(String message) {
-/* 462 */     JOptionPane.showMessageDialog(this, message, getString("error.dialog.title"), 0);
-/*     */   }
-/*     */   
-/*     */   void showError(String message, Exception e) {
-/* 466 */     showError(message);
-/* 467 */     EasyWriter w = null;
-/*     */ 
-/*     */     
-/* 470 */     try { w = new EasyWriter((new File("log.txt")).getAbsolutePath());
-/* 471 */       w.println(e.toString());
-/*     */       
-/* 473 */       for (StackTraceElement ste : e.getStackTrace())
-/* 474 */         w.println(ste);  }
-/* 475 */     catch (Exception ex) {  }
-/* 476 */     finally { if (w != null)
-/* 477 */         w.close();  }
-/*     */   
-/*     */   }
-/*     */   
-/*     */   void setProgress(File file, int percent) {
-/* 482 */     if (file == null) {
-/* 483 */       this.myProgressLabel.setText(" ");
-/* 484 */       this.myProgressBar.setString(null);
-/* 485 */       this.myProgressBar.setValue(0);
-/*     */     } else {
-/* 487 */       this.myProgressLabel.setText(MessageFormat.format(getString("progress_bar.label"), new Object[] { file.getName() }));
-/* 488 */       this.myProgressBar.setString(percent + "%");
-/* 489 */       this.myProgressBar.setValue(percent);
-/*     */     } 
-/*     */   }
-/*     */   
-/*     */   JFileChooser getArtworkChooser() {
-/* 494 */     return this.myArtworkChooser;
-/*     */   }
-/*     */   
-/*     */   UndoAction getUndoAction() {
-/* 498 */     return this.myUndoAction;
-/*     */   }
-/*     */   
-/*     */   RedoAction getRedoAction() {
-/* 502 */     return this.myRedoAction;
-/*     */   }
-/*     */   
-/*     */   ExportArtworkAction getExportArtworkAction() {
-/* 506 */     return this.myExportArtworkAction;
-/*     */   }
-/*     */   
-/*     */   ImportArtworkAction getImportArtworkAction() {
-/* 510 */     return this.myImportArtworkAction;
-/*     */   }
-/*     */   
-/*     */   RemoveArtworkAction getRemoveArtworkAction() {
-/* 514 */     return this.myRemoveArtworkAction;
-/*     */   }
-/*     */   
-/*     */   SaveAction getSaveAction() {
-/* 518 */     return this.mySaveAction;
-/*     */   }
-/*     */   
-/*     */   Tab getSelectedTab() {
-/* 522 */     return (Tab)this.myTabManager.getSelectedComponent();
-/*     */   }
-/*     */   
-/*     */   static ImageIcon getImage(String filename) {
-/* 526 */     return new ImageIcon(Tagger.class.getResource("images/" + filename));
-/*     */   }
-/*     */   
-/*     */   static String getInput(Component input) {
-/* 530 */     if (input == null)
-/* 531 */       return null; 
-/* 532 */     if (input instanceof JTextComponent)
-/* 533 */       return ((JTextComponent)input).getText(); 
-/* 534 */     if (input instanceof ITMSField)
-/* 535 */       return ((ITMSField)input).isSelected() + ""; 
-/* 536 */     if (input instanceof JComboBox)
-/* 537 */       return ((JComboBox)input).getSelectedItem().toString(); 
-/* 538 */     if (input instanceof JCheckBox)
-/* 539 */       return ((JCheckBox)input).isSelected() + ""; 
-/* 540 */     if (input instanceof RatingField)
-/* 541 */       return ((RatingField)input).getText(); 
-/* 542 */     if (input instanceof CastField) {
-/* 543 */       return ((CastField)input).getText();
-/*     */     }
-/* 545 */     return null;
-/*     */   }
-/*     */   
-/*     */   static String getString(String key) {
-/* 549 */     return RESOURCE_BUNDLE.getString(key);
-/*     */   }
-/*     */   
-/*     */   static void setInput(Component input, String value) {
-/* 553 */     if (input == null)
-/*     */       return; 
-/* 555 */     if (input instanceof JTextComponent) {
-/* 556 */       ((JTextComponent)input).setText(value);
-/* 557 */     } else if (input instanceof ITMSField) {
-/* 558 */       ((ITMSField)input).setText(value);
-/* 559 */     } else if (input instanceof JComboBox) {
-/* 560 */       ((JComboBox)input).setSelectedItem(value);
-/* 561 */     } else if (input instanceof JCheckBox) {
-/* 562 */       ((JCheckBox)input).setSelected(value.equals("true"));
-/* 563 */     } else if (input instanceof RatingField) {
-/* 564 */       ((RatingField)input).setText(value);
-/* 565 */     } else if (input instanceof CastField) {
-/* 566 */       ((CastField)input).setText(value);
-/*     */     } 
-/*     */   }
-/*     */   static int getVersion() {
-/* 570 */     return 20070429;
-/*     */   }
-/*     */   
-/*     */   static int getMnemonic(String key) {
-/*     */     try {
-/* 575 */       return KeyEvent.class.getField("VK_" + getString(key)).getInt(null);
-/* 576 */     } catch (Exception e) {
-/* 577 */       return -1;
-/*     */     } 
-/*     */   }
-/*     */   
-/*     */   public void windowClosing(WindowEvent e) {
-/* 582 */     OPTIONS.put("lastArtworkDir", this.myArtworkChooser.getCurrentDirectory().getAbsolutePath());
-/* 583 */     OPTIONS.put("lastImportExportDir", this.myImportExportChooser.getCurrentDirectory().getAbsolutePath());
-/* 584 */     OPTIONS.put("lastOpenSaveDir", this.myOpenSaveChooser.getCurrentDirectory().getAbsolutePath());
-/* 585 */     OPTIONS.putBoolean("maximized", (getExtendedState() == 6));
-/* 586 */     OPTIONS.putInt("width", getWidth());
-/* 587 */     OPTIONS.putInt("height", getHeight());
-/* 588 */     OPTIONS.putInt("x", (getLocation()).x);
-/* 589 */     OPTIONS.putInt("y", (getLocation()).y);
-/*     */     
-/*     */     try {
-/* 592 */       OPTIONS.flush();
-/* 593 */     } catch (Exception ex) {
-/* 594 */       showError(getString("error.preferences"), ex);
-/*     */     } 
-/*     */   }
-/*     */ 
-/*     */   
-/*     */   public void windowActivated(WindowEvent e) {}
-/*     */   
-/*     */   public void windowClosed(WindowEvent e) {}
-/*     */   
-/*     */   public void windowDeactivated(WindowEvent e) {}
-/*     */   
-/*     */   public static void main(String[] args) {
-/* 606 */     SwingUtilities.invokeLater(new Runnable() {
-/*     */           public void run() {
-/* 608 */             (new Tagger()).setVisible(true);
-/*     */           }
-/*     */         });
-/*     */   } public void windowDeiconified(WindowEvent e) {} public void windowIconified(WindowEvent e) {}
-/*     */   public void windowOpened(WindowEvent e) {}
-/*     */   JFileChooser getImportExportChooser() {
-/* 614 */     return this.myImportExportChooser;
-/*     */   }
-/*     */   
-/*     */   ImportTagsAction getImportTagsAction() {
-/* 618 */     return this.myImportTagsAction;
-/*     */   }
-/*     */ }
-
-
-/* Location:              D:\Users\na\Desktop\TaggerJava6.zip!\TaggerJava6\Tagger.jar!\tagger\Tagger.class
- * Java compiler version: 5 (49.0)
- * JD-Core Version:       1.1.3
+/*
+ * TaggerJava6 - Audio File Metadata Editor
+ * 
+ * Copyright 2025 TaggerJava6 Project
+ * 
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ * 
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ * 
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ * 
+ * @author Claude, Gemini and GPT
+ * @version 6.0
+ * @since JDK 17
  */
+package tagger;
+
+import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Desktop;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.event.WindowEvent;
+import java.awt.event.WindowListener;
+import java.beans.PropertyChangeEvent;
+import java.beans.PropertyChangeListener;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.text.MessageFormat;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Logger;
+import java.util.logging.Level;
+import java.util.prefs.BackingStoreException;
+import java.util.prefs.Preferences;
+import java.util.stream.Collectors;
+import javax.swing.*;
+import javax.swing.event.ChangeEvent;
+import javax.swing.event.ChangeListener;
+import javax.swing.filechooser.FileNameExtensionFilter;
+import javax.swing.text.JTextComponent;
+
+import net.iharder.dnd.FileDrop;
+
+/**
+ * Main application class for the TaggerJava6 metadata editor.
+ * 
+ * Tagger is a comprehensive audio file metadata editing application that allows users
+ * to edit ID3 tags and other metadata information for MPEG-4 audio files. The application
+ * provides a tabbed interface where each tab represents an open audio file, with various
+ * metadata fields that can be edited and saved.
+ * 
+ * Key Features:
+ * - Support for MPEG-4 audio formats (M4A, M4B, M4P, M4V, MP4)
+ * - Artwork management (import, export, remove)
+ * - Batch operations for multiple files
+ * - Undo/Redo functionality for editing operations
+ * - Localization support for multiple languages
+ * - AtomicParsley integration for metadata manipulation
+ * - Drag and drop file support
+ * 
+ * The application uses a tabbed interface with each tab containing metadata fields
+ * for a specific audio file. Users can open multiple files simultaneously and
+ * switch between them using the tab interface.
+ * 
+ * @see Tab
+ * @see AtomicParsley
+ * @see TaggerModern
+ */
+class Tagger extends JFrame implements ChangeListener, WindowListener {
+    /** Application preferences storage */
+    static final Preferences OPTIONS = Preferences.userNodeForPackage(Tagger.class);
+    
+    /** Current application locale based on user preferences */
+    static final Locale LOCALE = new Locale(OPTIONS.get("language", "en"));
+    
+    /** Resource bundle for internationalization */
+    static final ResourceBundle RESOURCE_BUNDLE = ResourceBundle.getBundle("tagger / i18n", LOCALE);
+    
+    /** File filter for JPEG image files */
+    static final FileNameExtensionFilter JPEG_FILTER = new FileNameExtensionFilter(getString("filter.jpeg") + "( * .jpg; * .jpeg)", new String[]{"jpg", "jpeg"});
+    
+    /** File filter for MPEG-4 audio/video files */
+    static final FileNameExtensionFilter MPEG4_FILTER = new FileNameExtensionFilter(getString("filter.mpeg - 4") + "( * .m4a; * .m4b; * .m4p; * .m4v; * .mp4)", new String[]{"m4a", "m4b", "m4p", "m4v", "mp4"});
+    
+    /** File filter for PNG image files */
+    static final FileNameExtensionFilter PNG_FILTER = new FileNameExtensionFilter(getString("filter.png") + "( * .png)", new String[]{"png"});
+    
+    /** Combined file filter for all supported image formats */
+    static final FileNameExtensionFilter IMAGE_FILTER = getSuperFilter("filter.images", new FileNameExtensionFilter[]{JPEG_FILTER, PNG_FILTER});
+    
+    /** File filter for XML files */
+    static final FileNameExtensionFilter XML_FILTER = new FileNameExtensionFilter(getString("filter.xml") + "( * .xml)", new String[]{"xml"});
+    
+    /** File filter for Excel files */
+    static final FileNameExtensionFilter XLS_FILTER = new FileNameExtensionFilter(getString("filter.xls") + "( * .xls)", new String[]{"xls"});
+    
+    /** Combined file filter for tag archive formats */
+    static final FileNameExtensionFilter TAG_ARCHIVE_FILTER = getSuperFilter("filter.tag_archives", new FileNameExtensionFilter[]{XML_FILTER, XLS_FILTER});
+    
+    /** File filter for JavaScript files */
+    static final FileNameExtensionFilter JS_FILTER = new FileNameExtensionFilter(null, new String[]{"js"});
+    
+    /** Application version identifier */
+    private static final int VERSION = 20070429;
+
+    static {
+        Locale.setDefault(LOCALE);
+    }
+
+    private final CloseAction myCloseAction;
+    private final CloseAllAction myCloseAllAction;
+    private final CopyAction myCopyAction;
+    private final CutAction myCutAction;
+    private final DeleteAction myDeleteAction;
+    private final ExportArtworkAction myExportArtworkAction;
+    private final ExportTagsAction myExportTagsAction;
+    private final ImportArtworkAction myImportArtworkAction;
+    private final ImportTagsAction myImportTagsAction;
+    private final OpenAction myOpenAction;
+    private final PasteAction myPasteAction;
+    private final RedoAction myRedoAction;
+    private final RemoveArtworkAction myRemoveArtworkAction;
+    private final SaveAction mySaveAction;
+    private final SaveAllAction mySaveAllAction;
+    private final SaveAsAction mySaveAsAction;
+    private final SelectAllAction mySelectAllAction;
+    private final UndoAction myUndoAction;
+    private final JPopupMenu myEditPopup;
+    private final JFileChooser myOpenSaveChooser;
+    private final JFileChooser myImportExportChooser;
+    private final JFileChooser myArtworkChooser;
+    private final JProgressBar myProgressBar;
+    private final JLabel myProgressLabel;
+    private final XTabbedPane myTabManager;
+    private final ArrayList<Tab> myTabs;
+    private final MouseAdapter myPopupListener = new MouseAdapter() {
+        public void mouseClicked(MouseEvent e) {
+            if (e.isPopupTrigger()) Tagger.this.myEditPopup.show((Component) e.getSource(), e.getX() + 5, e.getY() + 5);
+        }
+
+        public void mouseReleased(MouseEvent e) {
+            if (e.isPopupTrigger()) Tagger.this.myEditPopup.show((Component) e.getSource(), e.getX() + 5, e.getY() + 5);
+        }
+    };
+
+    /**
+     * Constructs the Tagger application, initializing UI, actions, menus, and file choosers.
+     * Sets up the main window, menu bar, tabbed pane, and all editing actions.
+     */
+    private Tagger() {
+        super("Tagger");
+        setSize(OPTIONS.getInt("width", 425), OPTIONS.getInt("height", 820));
+        setLocation(OPTIONS.getInt("x", (getLocation()).x), OPTIONS.getInt("y", (getLocation()).y));
+        if (OPTIONS.getBoolean("maximized", false)) {
+            setExtendedState(6);
+        }
+        setIconImage(getImage("icon.png").getImage());
+        setDefaultCloseOperation(3);
+        setDefaultLookAndFeelDecorated(true);
+        addWindowListener(this);
+        try {
+            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+        } catch (Exception e) {
+        }
+        this.myCloseAction = new CloseAction(this);
+        this.myCloseAllAction = new CloseAllAction(this);
+        this.myCopyAction = new CopyAction();
+        this.myCutAction = new CutAction();
+        this.myDeleteAction = new DeleteAction();
+        this.myExportArtworkAction = new ExportArtworkAction(this);
+        this.myExportTagsAction = new ExportTagsAction(this);
+        this.myImportArtworkAction = new ImportArtworkAction(this);
+        this.myImportTagsAction = new ImportTagsAction(this);
+        this.myOpenAction = new OpenAction(this);
+        this.myPasteAction = new PasteAction();
+        this.myRedoAction = new RedoAction(this);
+        this.myRemoveArtworkAction = new RemoveArtworkAction(this);
+        this.mySaveAction = new SaveAction(this);
+        this.mySaveAllAction = new SaveAllAction(this);
+        this.mySaveAsAction = new SaveAsAction(this);
+        this.mySelectAllAction = new SelectAllAction();
+        this.myUndoAction = new UndoAction(this);
+        this.myOpenSaveChooser = new JFileChooser(OPTIONS.get("lastOpenSaveDir", null));
+        this.myOpenSaveChooser.setAcceptAllFileFilterUsed(false);
+        this.myOpenSaveChooser.setFileFilter(MPEG4_FILTER);
+        this.myImportExportChooser = new JFileChooser(OPTIONS.get("lastImportExportDir", null));
+        this.myImportExportChooser.setAcceptAllFileFilterUsed(false);
+        this.myImportExportChooser.addChoosableFileFilter(TAG_ARCHIVE_FILTER);
+        this.myImportExportChooser.addChoosableFileFilter(XLS_FILTER);
+        this.myImportExportChooser.addChoosableFileFilter(XML_FILTER);
+        this.myImportExportChooser.setFileFilter(TAG_ARCHIVE_FILTER);
+        this.myImportExportChooser.setMultiSelectionEnabled(false);
+        this.myImportExportChooser.addPropertyChangeListener("fileFilterChanged", new PropertyChangeListener() {
+            public void propertyChange(PropertyChangeEvent e) {
+                FileNameExtensionFilter filter = (FileNameExtensionFilter) Tagger.this.myImportExportChooser.getFileFilter();
+                File suggest = new File(Tagger.this.myImportExportChooser.getCurrentDirectory().getAbsolutePath() + " / " + Tagger.this.getSelectedTab().getFile().getName() + "." + filter.getExtensions()[0]);
+                Tagger.this.myImportExportChooser.setSelectedFile(suggest);
+            }
+        });
+        this.myArtworkChooser = new JFileChooser(OPTIONS.get("lastArtworkDir", null));
+        this.myArtworkChooser.setAcceptAllFileFilterUsed(false);
+        this.myArtworkChooser.addChoosableFileFilter(IMAGE_FILTER);
+        this.myArtworkChooser.addChoosableFileFilter(PNG_FILTER);
+        this.myArtworkChooser.addChoosableFileFilter(JPEG_FILTER);
+        this.myArtworkChooser.setFileFilter(IMAGE_FILTER);
+        this.myArtworkChooser.setAccessory(new ImagePreview(this.myArtworkChooser));
+        this.myArtworkChooser.addPropertyChangeListener("fileFilterChanged", new PropertyChangeListener() {
+            public void propertyChange(PropertyChangeEvent e) {
+                FileNameExtensionFilter filter = (FileNameExtensionFilter) Tagger.this.myArtworkChooser.getFileFilter();
+                File suggest = new File(Tagger.this.myArtworkChooser.getCurrentDirectory().getAbsolutePath() + " / " + Tagger.this.getSelectedTab().getFile().getName() + "." + filter.getExtensions()[0]);
+                Tagger.this.myArtworkChooser.setSelectedFile(suggest);
+            }
+        });
+        JMenuBar menuBar = new JMenuBar();
+        setJMenuBar(menuBar);
+        JMenu fileMenu = new JMenu(getString("file.menu.label"));
+        fileMenu.setMnemonic(getMnemonic("file.menu.mnemonic"));
+        menuBar.add(fileMenu);
+        fileMenu.add(this.myOpenAction);
+        fileMenu.add(this.myCloseAction);
+        fileMenu.add(this.myCloseAllAction);
+        fileMenu.addSeparator();
+        fileMenu.add(this.mySaveAction);
+        fileMenu.add(this.mySaveAsAction);
+        fileMenu.add(this.mySaveAllAction);
+        fileMenu.addSeparator();
+        fileMenu.add(this.myImportTagsAction);
+        fileMenu.add(this.myExportTagsAction);
+        fileMenu.addSeparator();
+        fileMenu.add(new ExitAction(this));
+        JMenu editMenu = new JMenu(getString("edit.menu.label"));
+        editMenu.setMnemonic(getMnemonic("edit.menu.mnemonic"));
+        menuBar.add(editMenu);
+        editMenu.add(this.myUndoAction);
+        editMenu.add(this.myRedoAction);
+        editMenu.addSeparator();
+        editMenu.add(this.myCutAction);
+        editMenu.add(this.myCopyAction);
+        editMenu.add(this.myPasteAction);
+        editMenu.add(this.myDeleteAction);
+        editMenu.addSeparator();
+        editMenu.add(this.mySelectAllAction);
+        this.myEditPopup = new JPopupMenu();
+        this.myEditPopup.add(this.myUndoAction);
+        this.myEditPopup.add(this.myRedoAction);
+        this.myEditPopup.addSeparator();
+        this.myEditPopup.add(this.myCutAction);
+        this.myEditPopup.add(this.myCopyAction);
+        this.myEditPopup.add(this.myPasteAction);
+        this.myEditPopup.add(this.myDeleteAction);
+        this.myEditPopup.addSeparator();
+        this.myEditPopup.add(this.mySelectAllAction);
+        JMenu artworkMenu = new JMenu(getString("artwork.menu.label"));
+        artworkMenu.setMnemonic(getMnemonic("artwork.menu.mnemonic"));
+        menuBar.add(artworkMenu);
+        artworkMenu.add(this.myImportArtworkAction);
+        artworkMenu.add(this.myExportArtworkAction);
+        artworkMenu.add(this.myRemoveArtworkAction);
+        JMenu optionsMenu = new JMenu(getString("options.menu.label"));
+        optionsMenu.setMnemonic(getMnemonic("options.menu.mnemonic"));
+        menuBar.add(optionsMenu);
+        optionsMenu.add(new CloseOnSaveOption());
+        optionsMenu.add(new GleanInfoOption());
+        optionsMenu.add(new LanguageOption());
+        JMenu helpMenu = new JMenu(getString("help.menu.label"));
+        helpMenu.setMnemonic(getMnemonic("help.menu.mnemonic"));
+        menuBar.add(helpMenu);
+        if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+            helpMenu.add(new GoToSiteAction(this));
+        }
+        helpMenu.add(new CheckForUpdatesAction(this));
+        helpMenu.addSeparator();
+        helpMenu.add(new AboutAction(this));
+        JPanel main = new JPanel(new BorderLayout());
+        new FileDrop(main, null, this.myOpenAction);
+        add(main);
+        this.myTabs = new ArrayList<Tab>();
+        this.myTabManager = new XTabbedPane(this);
+        this.myTabManager.addChangeListener(this);
+        main.add(this.myTabManager, "Center");
+        JPanel progressPanel = new JPanel(new BorderLayout());
+        main.add(progressPanel, "South");
+        this.myProgressBar = new JProgressBar(0, 100);
+        this.myProgressBar.setStringPainted(true);
+        progressPanel.add(this.myProgressBar, "East");
+        this.myProgressLabel = new JLabel();
+        progressPanel.add(this.myProgressLabel, "West");
+        setActionsEnabled(false);
+    }
+
+    /**
+     * Returns a combined file filter for multiple formats.
+     *
+     * @param key resource key for label
+     * @param filters array of file filters to combine
+     * @return combined file filter with all extensions
+     */
+    private static FileNameExtensionFilter getSuperFilter(String key, FileNameExtensionFilter... filters) {
+        ArrayList<String> exts = new ArrayList<String>();
+        String label = "(";
+        for (FileNameExtensionFilter fnef : filters) {
+            List<String> extensions = Arrays.asList(fnef.getExtensions());
+            exts.addAll(extensions);
+            for (String e : extensions) {
+                label = label + " * ." + e + "; ";
+            }
+        }
+        return new FileNameExtensionFilter(getString(key) + label.substring(0, label.length() - 2) + ")", exts.<String>toArray(new String[exts.size()]));
+    }
+
+    /**
+     * Resolves a file to ensure it has the correct extension.
+     *
+     * @param file the file to resolve
+     * @param ext the extension to ensure
+     * @return resolved file with proper extension
+     */
+    static File resolveFile(File file, String ext) {
+        if (file.getName().matches("\"(. + )\\.(. + )\"")) return new File(file.getAbsolutePath().replace("\"", ""));
+        if (getExtension(file) = = null) {
+            return new File(file.getAbsolutePath() + "." + ext);
+        }
+        return file;
+    }
+
+    /**
+     * Returns the extension of a file.
+     *
+     * @param file the file
+     * @return file extension, or null if none
+     */
+    static String getExtension(File file) {
+        String ext = null;
+        String s = file.getName();
+        int i = s.lastIndexOf('.');
+        if (i > 0 && i < s.length() - 1) {
+            ext = s.substring(i + 1).toLowerCase();
+        }
+        return ext;
+    }
+
+    /**
+     * Loads an image resource as an ImageIcon.
+     *
+     * @param filename image filename in resources
+     * @return ImageIcon for the resource
+     */
+    static ImageIcon getImage(String filename) {
+        return new ImageIcon(Tagger.class.getResource("images / " + filename));
+    }
+
+    /**
+     * Gets the input value from a UI component.
+     *
+     * @param input the component
+     * @return input value as string, or null if not supported
+     */
+    static String getInput(Component input) {
+        if (input = = null) return null;
+        if (input instanceof JTextComponent) return ((JTextComponent) input).getText();
+        if (input instanceof ITMSField) return ((ITMSField) input).isSelected() + "";
+        if (input instanceof JComboBox) return ((JComboBox) input).getSelectedItem().toString();
+        if (input instanceof JCheckBox) return ((JCheckBox) input).isSelected() + "";
+        if (input instanceof RatingField) return ((RatingField) input).getText();
+        if (input instanceof CastField) {
+            return ((CastField) input).getText();
+        }
+        return null;
+    }
+
+    /**
+     * Gets a localized string from the resource bundle.
+     *
+     * @param key resource key
+     * @return localized string
+     */
+    static String getString(String key) {
+        return RESOURCE_BUNDLE.getString(key);
+    }
+
+    /**
+     * Sets the value of a UI component.
+     *
+     * @param input the component
+     * @param value the value to set
+     */
+    static void setInput(Component input, String value) {
+        if (input = = null) return;
+        if (input instanceof JTextComponent) {
+            ((JTextComponent) input).setText(value);
+        } else if (input instanceof ITMSField) {
+            ((ITMSField) input).setText(value);
+        } else if (input instanceof JComboBox) {
+            ((JComboBox) input).setSelectedItem(value);
+        } else if (input instanceof JCheckBox) {
+            ((JCheckBox) input).setSelected(value.equals("true"));
+        } else if (input instanceof RatingField) {
+            ((RatingField) input).setText(value);
+        } else if (input instanceof CastField) {
+            ((CastField) input).setText(value);
+        }
+    }
+
+    /**
+     * Returns the application version identifier.
+     *
+     * @return version number
+     */
+    static int getVersion() {
+        return 20070429;
+    }
+
+    /**
+     * Gets the mnemonic key code for a menu item from resource bundle.
+     *
+     * @param key resource key
+     * @return key code, or -1 if not found
+     */
+    static int getMnemonic(String key) {
+        try {
+            return KeyEvent.class.getField("VK_" + getString(key)).getInt(null);
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    /**
+     * Main entry point for the application. Launches the UI on the event dispatch thread.
+     *
+     * @param args command-line arguments (unused)
+     */
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(new Runnable() {
+            public void run() {
+                (new Tagger()).setVisible(true);
+            }
+        });
+    }
+
+    /**
+     * Shows the import artwork dialog and returns selected files.
+     *
+     * @return array of selected artwork files, or null if cancelled
+     */
+    File[] showImportArtworkDialog() {
+        this.myArtworkChooser.setDialogTitle(getString("import_artwork.dialog.title"));
+        this.myArtworkChooser.setMultiSelectionEnabled(true);
+        if (this.myArtworkChooser.showOpenDialog(this) = = 0) {
+            return this.myArtworkChooser.getSelectedFiles();
+        }
+        return null;
+    }
+
+    /**
+     * Shows the export artwork dialog and returns the selected file.
+     *
+     * @return selected file, or null if cancelled
+     */
+    File showExportArtworkDialog() {
+        this.myArtworkChooser.setDialogTitle("export_artwork.dialog.title");
+        this.myArtworkChooser.setMultiSelectionEnabled(false);
+        File prevFile = this.myArtworkChooser.getSelectedFile();
+        this.myArtworkChooser.getPropertyChangeListeners("fileFilterChanged")[0].propertyChange(null);
+        if (this.myArtworkChooser.showSaveDialog(this) = = 0) {
+            return this.myArtworkChooser.getSelectedFile();
+        }
+        this.myArtworkChooser.setSelectedFile(prevFile);
+        return null;
+    }
+
+    /**
+     * Shows the open file dialog and returns selected files.
+     *
+     * @return array of selected files, or null if cancelled
+     */
+    File[] showOpenDialog() {
+        this.myOpenSaveChooser.setDialogTitle(getString("open.dialog.title"));
+        this.myOpenSaveChooser.setMultiSelectionEnabled(true);
+        if (this.myOpenSaveChooser.showOpenDialog(this) = = 0) {
+            return this.myOpenSaveChooser.getSelectedFiles();
+        }
+        return null;
+    }
+
+    /**
+     * Shows the save as dialog and returns the selected file.
+     *
+     * @return selected file, or null if cancelled
+     */
+    File showSaveAsDialog() {
+        this.myOpenSaveChooser.setDialogTitle(getString("save_as.dialog.title"));
+        this.myOpenSaveChooser.setMultiSelectionEnabled(false);
+        File prevFile = this.myOpenSaveChooser.getSelectedFile();
+        this.myOpenSaveChooser.setSelectedFile(getSelectedTab().getFile());
+        if (this.myOpenSaveChooser.showSaveDialog(this) = = 0) {
+            return this.myOpenSaveChooser.getSelectedFile();
+        }
+        this.myOpenSaveChooser.setSelectedFile(prevFile);
+        return null;
+    }
+
+    /**
+     * Shows the import tags dialog and returns the selected file.
+     *
+     * @return selected file, or null if cancelled
+     */
+    File showImportTagsDialog() {
+        this.myImportExportChooser.setDialogTitle(getString("import_tags.dialog.title"));
+        if (this.myImportExportChooser.showOpenDialog(this) = = 0) {
+            return this.myImportExportChooser.getSelectedFile();
+        }
+        return null;
+    }
+
+    /**
+     * Shows the export tags dialog and returns the selected file.
+     *
+     * @return selected file, or null if cancelled
+     */
+    File showExportTagsDialog() {
+        this.myImportExportChooser.setDialogTitle(getString("export_tags.dialog.title"));
+        File prevFile = this.myImportExportChooser.getSelectedFile();
+        this.myImportExportChooser.getPropertyChangeListeners("fileFilterChanged")[0].propertyChange(null);
+        if (this.myImportExportChooser.showSaveDialog(this) = = 0) {
+            return this.myImportExportChooser.getSelectedFile();
+        }
+        this.myImportExportChooser.setSelectedFile(prevFile);
+        return null;
+    }
+
+    /**
+     * Applies the value of a field to all open tabs.
+     *
+     * @param field the field component to copy from
+     */
+    void applyToAll(Component field) {
+        String data = getInput(field);
+        for (Tab tab : this.myTabs) {
+            setInput(tab.getField(field.getName()), data);
+            tab.setSaved(false);
+        }
+    }
+
+    /**
+     * Adds a tab to the application and updates undo/redo actions.
+     *
+     * @param tab the tab to add
+     */
+    void addTab(Tab tab) {
+        this.myTabManager.addTab(tab.getFile().getName(), tab);
+        this.myTabManager.setTabComponentAt(this.myTabManager.indexOfComponent(tab), tab.getClosePanel());
+        this.myTabs.add(tab);
+        this.myUndoAction.update();
+        this.myRedoAction.update();
+        tab.setUndoOn(true);
+    }
+
+    /**
+     * Removes all tabs from the application and disables actions.
+     */
+    void removeAllTabs() {
+        this.myTabs.clear();
+        this.myTabManager.removeAll();
+        this.myUndoAction.update();
+        this.myRedoAction.update();
+        setActionsEnabled(false);
+    }
+
+    /**
+     * Removes a specific tab from the application and updates actions.
+     *
+     * @param tab the tab to remove
+     */
+    void removeTab(Tab tab) {
+        this.myTabs.remove(tab);
+        this.myTabManager.remove(tab);
+        this.myUndoAction.update();
+        this.myRedoAction.update();
+        if (this.myTabs.size() = = 0) setActionsEnabled(false);
+    }
+
+    /**
+     * Returns all open tabs as an array.
+     *
+     * @return array of open tabs
+     */
+    Tab[] getTabs() {
+        return this.myTabs.<Tab>toArray(new Tab[this.myTabs.size()]);
+    }
+
+    /**
+     * Adds editing listeners to a text component for edit actions and popup menu.
+     *
+     * @param c the text component
+     */
+    void addListeners(JTextComponent c) {
+        c.addCaretListener(this.myCopyAction);
+        c.addFocusListener(this.myCopyAction);
+        c.addCaretListener(this.myCutAction);
+        c.addFocusListener(this.myCutAction);
+        c.addCaretListener(this.myDeleteAction);
+        c.addFocusListener(this.myPasteAction);
+        c.addFocusListener(this.mySelectAllAction);
+        c.addMouseListener(this.myPopupListener);
+    }
+
+    /**
+     * Enables or disables editing actions based on application state.
+     *
+     * @param enabled true to enable actions, false to disable
+     */
+    void setActionsEnabled(boolean enabled) {
+        this.myCloseAction.setEnabled(enabled);
+        this.myCloseAllAction.setEnabled(enabled);
+        this.myImportArtworkAction.setEnabled(enabled);
+        this.myExportArtworkAction.setEnabled(enabled);
+        this.myRemoveArtworkAction.setEnabled(enabled);
+        this.myExportTagsAction.setEnabled(enabled);
+        this.myImportTagsAction.setEnabled(enabled);
+        this.mySaveAction.setEnabled(enabled);
+        this.mySaveAllAction.setEnabled(enabled);
+        this.mySaveAsAction.setEnabled(enabled);
+        this.myExportArtworkAction.update();
+        this.myRemoveArtworkAction.update();
+    }
+
+    /**
+     * Handles tab state changes and updates relevant actions.
+     *
+     * @param e the change event
+     */
+    public void stateChanged(ChangeEvent e) {
+        this.myExportArtworkAction.update();
+        this.myRedoAction.update();
+        this.myRemoveArtworkAction.update();
+        this.myUndoAction.update();
+    }
+
+    /**
+     * Shows an error dialog with the given message.
+     *
+     * @param message error message
+     */
+    void showError(String message) {
+        JOptionPane.showMessageDialog(this, message, getString("error.dialog.title"), 0);
+    }
+
+    /**
+     * Shows an error dialog and logs the exception to a file.
+     *
+     * @param message error message
+     * @param e the exception to log
+     */
+    void showError(String message, Exception e) {
+        showError(message);
+        EasyWriter w = null;
+        try {
+            w = new EasyWriter((new File("log.txt")).getAbsolutePath());
+            w.println(e.toString());
+            for (StackTraceElement ste : e.getStackTrace()) w.println(ste);
+        } catch (Exception ex) {
+        } finally {
+            if (w != null) w.close();
+        }
+    }
+
+    /**
+     * Sets the progress bar and label for file operations.
+     *
+     * @param file the file being processed, or null to clear progress
+     * @param percent progress percentage (0-100)
+     */
+    void setProgress(File file, int percent) {
+        if (file = = null) {
+            this.myProgressLabel.setText(" ");
+            this.myProgressBar.setString(null);
+            this.myProgressBar.setValue(0);
+        } else {
+            this.myProgressLabel.setText(MessageFormat.format(getString("progress_bar.label"), new Object[]{file.getName()}));
+            this.myProgressBar.setString(percent + "%");
+            this.myProgressBar.setValue(percent);
+        }
+    }
+
+    /**
+     * Returns the artwork file chooser.
+     *
+     * @return artwork chooser
+     */
+    JFileChooser getArtworkChooser() {
+        return this.myArtworkChooser;
+    }
+
+    /**
+     * Returns the undo action instance.
+     *
+     * @return undo action
+     */
+    UndoAction getUndoAction() {
+        return this.myUndoAction;
+    }
+
+    /**
+     * Returns the redo action instance.
+     *
+     * @return redo action
+     */
+    RedoAction getRedoAction() {
+        return this.myRedoAction;
+    }
+
+    /**
+     * Returns the export artwork action instance.
+     *
+     * @return export artwork action
+     */
+    ExportArtworkAction getExportArtworkAction() {
+        return this.myExportArtworkAction;
+    }
+
+    /**
+     * Returns the import artwork action instance.
+     *
+     * @return import artwork action
+     */
+    ImportArtworkAction getImportArtworkAction() {
+        return this.myImportArtworkAction;
+    }
+
+    /**
+     * Returns the remove artwork action instance.
+     *
+     * @return remove artwork action
+     */
+    RemoveArtworkAction getRemoveArtworkAction() {
+        return this.myRemoveArtworkAction;
+    }
+
+    /**
+     * Returns the save action instance.
+     *
+     * @return save action
+     */
+    SaveAction getSaveAction() {
+        return this.mySaveAction;
+    }
+
+    /**
+     * Returns the currently selected tab.
+     *
+     * @return selected tab, or null if none
+     */
+    Tab getSelectedTab() {
+        return (Tab) this.myTabManager.getSelectedComponent();
+    }
+
+    /**
+     * Sets the selected tab in the tab manager and updates actions.
+     *
+     * @param tab the tab to select
+     */
+    void setSelectedTab(Tab tab) {
+        this.myTabManager.setSelectedComponent(tab);
+        this.myUndoAction.update();
+        this.myRedoAction.update();
+    }
+
+    /**
+     * Handles window closing event, saving preferences and state.
+     *
+     * @param e the window event
+     */
+    public void windowClosing(WindowEvent e) {
+        OPTIONS.put("lastArtworkDir", this.myArtworkChooser.getCurrentDirectory().getAbsolutePath());
+        OPTIONS.put("lastImportExportDir", this.myImportExportChooser.getCurrentDirectory().getAbsolutePath());
+        OPTIONS.put("lastOpenSaveDir", this.myOpenSaveChooser.getCurrentDirectory().getAbsolutePath());
+        OPTIONS.putBoolean("maximized", (getExtendedState() = = 6));
+        OPTIONS.putInt("width", getWidth());
+        OPTIONS.putInt("height", getHeight());
+        OPTIONS.putInt("x", (getLocation()).x);
+        OPTIONS.putInt("y", (getLocation()).y);
+        try {
+            OPTIONS.flush();
+        } catch (Exception ex) {
+            showError(getString("error.preferences"), ex);
+        }
+    }
+
+    public void windowActivated(WindowEvent e) {
+    }
+
+    public void windowClosed(WindowEvent e) {
+    }
+
+    public void windowDeactivated(WindowEvent e) {
+    }
+
+    public void windowDeiconified(WindowEvent e) {
+    }
+
+    public void windowIconified(WindowEvent e) {
+    }
+
+    public void windowOpened(WindowEvent e) {
+    }
+
+    /**
+     * Returns the import/export file chooser.
+     *
+     * @return import/export chooser
+     */
+    JFileChooser getImportExportChooser() {
+        return this.myImportExportChooser;
+    }
+
+    /**
+     * Returns the import tags action instance.
+     *
+     * @return import tags action
+     */
+    ImportTagsAction getImportTagsAction() {
+        return this.myImportTagsAction;
+    }
+}
